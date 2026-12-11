@@ -1,0 +1,47 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 800 800" fill="none">
+  <defs>
+    <radialGradient id="bg2" cx="50%" cy="45%" r="55%">
+      <stop offset="0%" stop-color="#20242c"/>
+      <stop offset="100%" stop-color="#0d0d10"/>
+    </radialGradient>
+    <linearGradient id="gtxBody" x1="160" y1="280" x2="640" y2="540" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#3a3f4b"/>
+      <stop offset="55%" stop-color="#23262e"/>
+      <stop offset="100%" stop-color="#141519"/>
+    </linearGradient>
+    <linearGradient id="silverRef" x1="200" y1="350" x2="620" y2="490" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#e2e8f0"/>
+      <stop offset="50%" stop-color="#94a3b8"/>
+      <stop offset="100%" stop-color="#cbd5e1"/>
+    </linearGradient>
+  </defs>
+  <rect width="800" height="800" fill="url(#bg2)"/>
+  <g stroke="#ffffff" stroke-opacity="0.04" stroke-width="1">
+    <line x1="0" y1="200" x2="800" y2="200"/>
+    <line x1="0" y1="400" x2="800" y2="400"/>
+    <line x1="0" y1="600" x2="800" y2="600"/>
+    <line x1="200" y1="0" x2="200" y2="800"/>
+    <line x1="400" y1="0" x2="400" y2="800"/>
+    <line x1="600" y1="0" x2="600" y2="800"/>
+  </g>
+  <!-- Shadow -->
+  <ellipse cx="400" cy="612" rx="270" ry="26" fill="#000000" fill-opacity="0.65"/>
+  <!-- Trail silhouette -->
+  <path d="M210 315 L315 295 L380 350 L505 395 C585 415 645 445 660 495 L650 525 L165 525 L180 415 Z" fill="url(#gtxBody)"/>
+  <!-- Reflective silver cage -->
+  <path d="M210 420 L315 360 L445 435 L580 450 L625 495 L530 498 L410 462 L275 490 Z" fill="url(#silverRef)" fill-opacity="0.9"/>
+  <!-- Neon volt accent stitch -->
+  <path d="M295 340 L375 375 L465 415" stroke="#c8ff00" stroke-width="4" stroke-linecap="round"/>
+  <!-- Speed-lace toggle -->
+  <circle cx="388" cy="340" r="14" fill="#111216" stroke="#c8ff00" stroke-width="3"/>
+  <!-- Lugged Vibram-style outsole -->
+  <path d="M152 518 L666 518 L674 560 L642 582 L595 568 L555 584 L510 568 L465 584 L420 568 L375 584 L330 568 L285 584 L240 568 L195 584 L152 560 Z" fill="#16171c" stroke="#333742" stroke-width="2"/>
+  <path d="M180 532 L638 532" stroke="#c8ff00" stroke-opacity="0.6" stroke-width="2.5"/>
+  <!-- Corner CAD markers -->
+  <g stroke="#ffffff" stroke-opacity="0.25" stroke-width="1.5">
+    <path d="M40 70 L40 40 L70 40"/>
+    <path d="M730 40 L760 40 L760 70"/>
+    <path d="M40 730 L40 760 L70 760"/>
+    <path d="M730 760 L760 760 L760 730"/>
+  </g>
+</svg>

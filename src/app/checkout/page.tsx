@@ -245,7 +245,21 @@ export default function CheckoutPage() {
         return;
       }
 
-      if (data.mode === "razorpay" && razorpayScriptReady) {
+      if (data.mode === "razorpay") {
+        if (!window.Razorpay && !razorpayScriptReady) {
+          await new Promise<void>((resolve, reject) => {
+            const script = document.createElement("script");
+            script.src = "https://checkout.razorpay.com/v1/checkout.js";
+            script.async = true;
+            script.onload = () => {
+              setRazorpayScriptReady(true);
+              resolve();
+            };
+            script.onerror = () =>
+              reject(new Error("Failed to load Razorpay Checkout SDK."));
+            document.body.appendChild(script);
+          });
+        }
         openLiveRazorpayModal(data);
         return;
       }

@@ -45,7 +45,10 @@ function createDbInstance(): { db: KineticDb; rawExec: (sql: string) => Promise<
 
   // Local persistent PostgreSQL via PGlite (zero-config fallback)
   if (!g.__kineticPglite) {
-    const dataDir = path.join(process.cwd(), ".pglite");
+    const dataDir =
+      process.env.VERCEL === "1"
+        ? "/tmp/.pglite"
+        : path.join(process.cwd(), ".pglite");
     fs.mkdirSync(dataDir, { recursive: true });
     g.__kineticPglite = new PGlite(dataDir);
   }

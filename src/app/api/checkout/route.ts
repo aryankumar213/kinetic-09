@@ -13,6 +13,7 @@ import { getOrCreateGuestToken, getSession } from "@/lib/auth";
 import { parseJsonArray } from "@/lib/format";
 import {
   InsufficientStockError,
+  releaseSessionReservations,
   reserveStockForSession,
 } from "@/lib/inventory";
 import { calculateOrderTotals, type PromoRule } from "@/lib/pricing";
@@ -48,6 +49,9 @@ const checkoutSchema = z.object({
 });
 
 export async function POST(req: Request) {
+  let activeGuestToken: string | null = null;
+  let createdOrderId: string | null = null;
+
   try {
     const body = await req.json();
     const parsed = checkoutSchema.safeParse(body);
@@ -61,6 +65,7 @@ export async function POST(req: Request) {
     const db = await getDb();
     const session = await getSession();
     const guestToken = await getOrCreateGuestToken();
+    activeGuestToken = guestToken;
 
     const variantIds = parsed.data.items.map((i) => i.variantId);
     const variantRows = await db
@@ -141,6 +146,7 @@ export async function POST(req: Request) {
     });
 
     const orderId = `ord-${crypto.randomUUID()}`;
+    createdOrderId = orderId;
     const orderNumber = `KN09-${Math.floor(1000 + Math.random() * 9000)}`;
     const chosenMethod = parsed.data.paymentMethod;
     const stripe = chosenMethod === "stripe" ? getStripeClient() : null;
@@ -209,7 +215,6 @@ export async function POST(req: Request) {
             orderId,
             orderNumber,
             preferredMethod: chosenMethod,
-            reservationIds: JSON.stringify(reservationIds),
           },
         });
 
@@ -350,10 +355,25 @@ export async function POST(req: Request) {
     if (error instanceof InsufficientStockError) {
       return NextResponse.json({ error: error.message }, { status: 409 });
     }
+    try {
+      const db = await getDb();
+      if (activeGuestToken) {
+        await releaseSessionReservations(db, activeGuestToken);
+      }
+      if (createdOrderId) {
+        await db
+          .update(orders)
+          .set({ status: "cancelled", updatedAt: new Date() })
+          .where(eq(orders.id, createdOrderId));
+      }
+    } catch {
+      // ignore rollback errors
+    }
     console.error("POST /api/checkout error:", error);
-    return NextResponse.json(
-      { error: "Checkout initialization failed." },
-      { status: 500 }
-    );
+    const reason =
+      error instanceof Error && error.message
+        ? error.message
+        : "Checkout initialization failed.";
+    return NextResponse.json({ error: reason }, { status: 500 });
   }
 }

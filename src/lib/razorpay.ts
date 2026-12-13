@@ -60,7 +60,18 @@ export async function createRazorpayOrder(params: {
 
   if (!res.ok) {
     const errText = await res.text();
-    throw new Error(`Razorpay order creation failed: ${errText}`);
+    let detail = errText;
+    try {
+      const parsed = JSON.parse(errText) as {
+        error?: { description?: string; reason?: string; code?: string };
+      };
+      if (parsed.error?.description) {
+        detail = parsed.error.description;
+      }
+    } catch {
+      // keep raw text
+    }
+    throw new Error(`Razorpay API error (${res.status}): ${detail}`);
   }
 
   return (await res.json()) as { id: string; amount: number; currency: string };

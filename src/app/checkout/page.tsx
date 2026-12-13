@@ -1,6 +1,7 @@
 "use client";
 
 import Link from "next/link";
+import Script from "next/script";
 import { useRouter } from "next/navigation";
 import { useEffect, useMemo, useState } from "react";
 import {
@@ -8,13 +9,33 @@ import {
   CheckCircle2,
   CreditCard,
   Lock,
+  QrCode,
   ShieldCheck,
+  Smartphone,
   Tag,
   Timer,
+  Wallet,
 } from "lucide-react";
 import { useStore } from "@/components/providers/StoreProvider";
 import { formatCurrencyExact } from "@/lib/format";
 import { calculateOrderTotals, type PromoRule } from "@/lib/pricing";
+import { formatInrFromUsdCents } from "@/lib/razorpay";
+
+type PaymentMethodChoice = "gpay" | "razorpay" | "stripe";
+
+interface RazorpayHandlerResponse {
+  razorpay_order_id: string;
+  razorpay_payment_id: string;
+  razorpay_signature: string;
+}
+
+declare global {
+  interface Window {
+    Razorpay?: new (options: Record<string, unknown>) => {
+      open: () => void;
+    };
+  }
+}
 
 export default function CheckoutPage() {
   const router = useRouter();
@@ -23,13 +44,15 @@ export default function CheckoutPage() {
   const [customerName, setCustomerName] = useState(user?.name ?? "");
   const [email, setEmail] = useState(user?.email ?? "");
   const [line1, setLine1] = useState("742 Mercer St, Suite 4B");
-  const [city, setCity] = useState("Seattle");
-  const [stateCode, setStateCode] = useState("WA");
-  const [postalCode, setPostalCode] = useState("98109");
-  const [country, setCountry] = useState("US");
+  const [city, setCity] = useState("Bengaluru");
+  const [stateCode, setStateCode] = useState("KA");
+  const [postalCode, setPostalCode] = useState("560001");
+  const [country, setCountry] = useState("IN");
   const [shippingMethod, setShippingMethod] = useState<"standard" | "express">(
     "standard"
   );
+  const [paymentMethod, setPaymentMethod] =
+    useState<PaymentMethodChoice>("gpay");
 
   const [promoInput, setPromoInput] = useState("");
   const [appliedPromo, setAppliedPromo] = useState<PromoRule | null>(null);
@@ -37,15 +60,22 @@ export default function CheckoutPage() {
 
   const [submitting, setSubmitting] = useState(false);
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
+  const [razorpayScriptReady, setRazorpayScriptReady] = useState(false);
 
-  // Sandbox Payment Terminal state when Stripe keys are not set
+  // Sandbox Payment Terminal state when gateway keys are not set
   const [sandboxSession, setSandboxSession] = useState<{
+    mode: "gpay_sandbox" | "razorpay_sandbox" | "sandbox";
     orderId: string;
     orderNumber: string;
     reservationIds: string[];
     expiresAt: string;
     totalCents: number;
+    upiUri?: string;
   } | null>(null);
+  const [upiId, setUpiId] = useState("aryankumar@okaxis");
+  const [razorpaySandboxChannel, setRazorpaySandboxChannel] = useState<
+    "upi" | "card" | "netbanking"
+  >("upi");
   const [secondsLeft, setSecondsLeft] = useState(600);
   const [confirmingSandbox, setConfirmingSandbox] = useState(false);
 
@@ -106,6 +136,76 @@ export default function CheckoutPage() {
     }
   }
 
+  function openLiveRazorpayModal(data: {
+    razorpayKeyId: string;
+    razorpayOrderId: string;
+    razorpayAmount: number;
+    razorpayCurrency: string;
+    preferredMethod: string;
+    orderId: string;
+    orderNumber: string;
+    reservationIds: string[];
+  }) {
+    if (!window.Razorpay) {
+      setErrorMsg(
+        "Razorpay Checkout SDK is still loading. Please retry in a second."
+      );
+      return;
+    }
+
+    const rzp = new window.Razorpay({
+      key: data.razorpayKeyId,
+      amount: data.razorpayAmount,
+      currency: data.razorpayCurrency,
+      name: "KINETIC // 09",
+      description: `Drop // 09 Order ${data.orderNumber}`,
+      order_id: data.razorpayOrderId,
+      prefill: {
+        name: customerName,
+        email,
+      },
+      config:
+        data.preferredMethod === "upi"
+          ? {
+              display: {
+                blocks: {
+                  upi: {
+                    name: "Pay with Google Pay / UPI",
+                    instruments: [{ method: "upi" }],
+                  },
+                },
+                sequence: ["block.upi"],
+                preferences: { show_default_blocks: true },
+              },
+            }
+          : undefined,
+      theme: { color: "#c8ff00" },
+      handler: async (response: RazorpayHandlerResponse) => {
+        const verifyRes = await fetch("/api/checkout/razorpay-verify", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({
+            orderId: data.orderId,
+            razorpayOrderId: response.razorpay_order_id,
+            razorpayPaymentId: response.razorpay_payment_id,
+            razorpaySignature: response.razorpay_signature,
+            reservationIds: data.reservationIds,
+          }),
+        });
+        const verifyData = await verifyRes.json();
+        if (verifyRes.ok) {
+          clearCart();
+          notify(`Order ${verifyData.orderNumber} paid via Razorpay!`, "volt");
+          router.push(`/orders?placed=${verifyData.orderNumber}`);
+        } else {
+          setErrorMsg(verifyData.error ?? "Razorpay verification failed.");
+        }
+      },
+    });
+
+    rzp.open();
+  }
+
   async function handleInitializeCheckout(e: React.FormEvent) {
     e.preventDefault();
     setErrorMsg(null);
@@ -122,6 +222,7 @@ export default function CheckoutPage() {
           customerName,
           email,
           shippingMethod,
+          paymentMethod,
           promoCode: appliedPromo?.code,
           shippingAddress: {
             line1,
@@ -144,12 +245,19 @@ export default function CheckoutPage() {
         return;
       }
 
+      if (data.mode === "razorpay" && razorpayScriptReady) {
+        openLiveRazorpayModal(data);
+        return;
+      }
+
       setSandboxSession({
+        mode: data.mode ?? "sandbox",
         orderId: data.orderId,
         orderNumber: data.orderNumber,
         reservationIds: data.reservationIds ?? [],
         expiresAt: data.expiresAt,
         totalCents: data.totals?.totalCents ?? totals.totalCents,
+        upiUri: data.upiUri,
       });
       notify("Stock locked for 10 minutes! Complete payment below.", "volt");
     } finally {
@@ -161,12 +269,21 @@ export default function CheckoutPage() {
     if (!sandboxSession) return;
     setConfirmingSandbox(true);
     try {
+      const gateway =
+        sandboxSession.mode === "gpay_sandbox"
+          ? "gpay"
+          : sandboxSession.mode === "razorpay_sandbox"
+            ? "razorpay"
+            : "stripe";
+
       const res = await fetch("/api/checkout/sandbox-confirm", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({
           orderId: sandboxSession.orderId,
           reservationIds: sandboxSession.reservationIds,
+          gateway,
+          upiId: gateway === "gpay" ? upiId : undefined,
         }),
       });
       const data = await res.json();
@@ -203,9 +320,18 @@ export default function CheckoutPage() {
 
   const mm = String(Math.floor(secondsLeft / 60)).padStart(2, "0");
   const ss = String(secondsLeft % 60).padStart(2, "0");
+  const inrFormatted = formatInrFromUsdCents(
+    sandboxSession ? sandboxSession.totalCents : totals.totalCents
+  );
 
   return (
     <div className="mx-auto max-w-7xl px-4 py-12 sm:px-6 lg:px-8">
+      <Script
+        src="https://checkout.razorpay.com/v1/checkout.js"
+        strategy="afterInteractive"
+        onLoad={() => setRazorpayScriptReady(true)}
+      />
+
       <Link
         href="/catalog"
         className="mb-6 inline-flex items-center gap-2 font-mono text-xs uppercase tracking-wider text-zinc-400 hover:text-[#c8ff00]"
@@ -215,14 +341,18 @@ export default function CheckoutPage() {
       </Link>
 
       <div className="grid gap-10 lg:grid-cols-12">
-        {/* Left: Shipping OR Sandbox Payment Terminal */}
+        {/* Left: Shipping OR Payment Gateway Terminal */}
         <div className="lg:col-span-7">
           {sandboxSession ? (
             <div className="border border-[#c8ff00]/50 bg-[#101014] p-6 sm:p-8">
               <div className="flex flex-wrap items-center justify-between gap-3 border-b border-white/10 pb-4">
                 <div>
                   <p className="font-mono text-[10px] uppercase tracking-[0.2em] text-[#c8ff00]">
-                    STRIPE SANDBOX PAYMENT TERMINAL
+                    {sandboxSession.mode === "gpay_sandbox"
+                      ? "GOOGLE PAY (GPAY / UPI) TERMINAL"
+                      : sandboxSession.mode === "razorpay_sandbox"
+                        ? "RAZORPAY CHECKOUT TERMINAL (TEST MODE)"
+                        : "STRIPE SANDBOX PAYMENT TERMINAL"}
                   </p>
                   <h1 className="mt-1 font-display text-2xl font-extrabold text-white">
                     AUTHORIZE ORDER {sandboxSession.orderNumber}
@@ -234,30 +364,160 @@ export default function CheckoutPage() {
                 </div>
               </div>
 
-              <p className="mt-4 text-sm text-zinc-300">
-                Your inventory is atomically reserved for 10 minutes. Because no
-                live <code className="text-[#c8ff00]">STRIPE_SECRET_KEY</code> is
-                configured in this environment, KINETIC // 09 routes through our
-                built-in Stripe Test Terminal.
-              </p>
+              {sandboxSession.mode === "gpay_sandbox" ? (
+                <div className="mt-5 space-y-5">
+                  <p className="text-sm text-zinc-300">
+                    Your stock is locked for 10 minutes. Pay instantly via{" "}
+                    <span className="font-bold text-white">
+                      Google Pay / UPI
+                    </span>{" "}
+                    (auto-routes through Razorpay UPI when{" "}
+                    <code className="text-[#c8ff00]">RAZORPAY_KEY_ID</code> is
+                    set).
+                  </p>
 
-              <div className="mt-6 border border-white/15 bg-[#0a0a0d] p-5">
-                <div className="flex items-center justify-between">
-                  <span className="flex items-center gap-2 font-mono text-xs font-bold text-white">
-                    <CreditCard className="h-4 w-4 text-[#c8ff00]" />
-                    TEST CARD (VISA)
-                  </span>
-                  <span className="font-mono text-[11px] text-zinc-400">
-                    4242 •••• •••• 4242 | 12/29 | 424
-                  </span>
+                  <div className="grid gap-4 border border-white/15 bg-[#0a0a0d] p-5 sm:grid-cols-2">
+                    <div className="space-y-3">
+                      <label className="block font-mono text-[10px] uppercase text-zinc-400">
+                        YOUR GOOGLE PAY UPI ID
+                      </label>
+                      <input
+                        value={upiId}
+                        onChange={(e) => setUpiId(e.target.value)}
+                        placeholder="name@okaxis"
+                        className="w-full border border-white/15 bg-[#121218] px-3 py-2.5 font-mono text-xs text-white focus:border-[#c8ff00] focus:outline-none"
+                      />
+                      <div className="flex flex-wrap gap-1.5 font-mono text-[10px] text-zinc-400">
+                        {["@okaxis", "@okicici", "@okhdfcbank"].map((sfx) => (
+                          <button
+                            key={sfx}
+                            type="button"
+                            onClick={() =>
+                              setUpiId(
+                                `${upiId.split("@")[0] || "user"}${sfx}`
+                              )
+                            }
+                            className="border border-white/10 bg-[#15151c] px-2 py-1 hover:border-[#c8ff00] hover:text-[#c8ff00]"
+                          >
+                            {sfx}
+                          </button>
+                        ))}
+                      </div>
+                    </div>
+
+                    <div className="flex flex-col items-center justify-center border border-white/10 bg-[#121218] p-4 text-center">
+                      <QrCode className="h-14 w-14 text-[#c8ff00]" />
+                      <p className="mt-2 font-mono text-[11px] font-bold text-white">
+                        SCAN WITH GPAY APP
+                      </p>
+                      <p className="mt-0.5 font-mono text-[10px] text-zinc-400">
+                        {inrFormatted} (≈{" "}
+                        {formatCurrencyExact(sandboxSession.totalCents)})
+                      </p>
+                      {sandboxSession.upiUri && (
+                        <a
+                          href={sandboxSession.upiUri}
+                          className="mt-2 font-mono text-[10px] text-[#c8ff00] underline"
+                        >
+                          OPEN IN UPI APP →
+                        </a>
+                      )}
+                    </div>
+                  </div>
                 </div>
-                <div className="mt-4 flex items-center justify-between border-t border-white/10 pt-4 font-mono text-sm">
-                  <span className="text-zinc-400">AMOUNT DUE</span>
-                  <span className="text-xl font-bold text-[#c8ff00]">
-                    {formatCurrencyExact(sandboxSession.totalCents)}
-                  </span>
+              ) : sandboxSession.mode === "razorpay_sandbox" ? (
+                <div className="mt-5 space-y-5">
+                  <p className="text-sm text-zinc-300">
+                    Your inventory is locked for 10 minutes. Choose a Razorpay
+                    instrument below (in production with{" "}
+                    <code className="text-[#c8ff00]">RAZORPAY_KEY_ID</code>,
+                    this opens the official Razorpay Checkout.js modal).
+                  </p>
+
+                  <div className="grid grid-cols-3 gap-2">
+                    {[
+                      { id: "upi", label: "UPI / GPAY" },
+                      { id: "card", label: "CARD" },
+                      { id: "netbanking", label: "NETBANKING" },
+                    ].map((tab) => (
+                      <button
+                        key={tab.id}
+                        type="button"
+                        onClick={() =>
+                          setRazorpaySandboxChannel(
+                            tab.id as "upi" | "card" | "netbanking"
+                          )
+                        }
+                        className={`border py-2.5 font-mono text-xs font-bold ${
+                          razorpaySandboxChannel === tab.id
+                            ? "border-[#c8ff00] bg-[#c8ff00]/15 text-[#c8ff00]"
+                            : "border-white/15 bg-[#0a0a0d] text-zinc-400"
+                        }`}
+                      >
+                        {tab.label}
+                      </button>
+                    ))}
+                  </div>
+
+                  <div className="border border-white/15 bg-[#0a0a0d] p-5 font-mono text-xs">
+                    {razorpaySandboxChannel === "upi" && (
+                      <p className="text-zinc-300">
+                        UPI COLLECT / GPAY VPA:{" "}
+                        <span className="text-[#c8ff00]">success@razorpay</span>
+                      </p>
+                    )}
+                    {razorpaySandboxChannel === "card" && (
+                      <p className="text-zinc-300">
+                        RAZORPAY TEST CARD:{" "}
+                        <span className="text-[#c8ff00]">
+                          4111 •••• •••• 1111 | 12/29 | 123
+                        </span>
+                      </p>
+                    )}
+                    {razorpaySandboxChannel === "netbanking" && (
+                      <p className="text-zinc-300">
+                        TEST BANK:{" "}
+                        <span className="text-[#c8ff00]">
+                          HDFC / ICICI / SBI SANDBOX
+                        </span>
+                      </p>
+                    )}
+                    <div className="mt-4 flex items-center justify-between border-t border-white/10 pt-3">
+                      <span className="text-zinc-400">PAYABLE (INR / USD)</span>
+                      <span className="text-base font-bold text-[#c8ff00]">
+                        {inrFormatted} ({formatCurrencyExact(sandboxSession.totalCents)})
+                      </span>
+                    </div>
+                  </div>
                 </div>
-              </div>
+              ) : (
+                <div className="mt-5 space-y-5">
+                  <p className="text-sm text-zinc-300">
+                    Your inventory is atomically reserved for 10 minutes.
+                    Because no live{" "}
+                    <code className="text-[#c8ff00]">STRIPE_SECRET_KEY</code> is
+                    configured, KINETIC // 09 routes through our built-in Stripe
+                    Test Terminal.
+                  </p>
+                  <div className="border border-white/15 bg-[#0a0a0d] p-5">
+                    <div className="flex items-center justify-between">
+                      <span className="flex items-center gap-2 font-mono text-xs font-bold text-white">
+                        <CreditCard className="h-4 w-4 text-[#c8ff00]" />
+                        TEST CARD (VISA)
+                      </span>
+                      <span className="font-mono text-[11px] text-zinc-400">
+                        4242 •••• •••• 4242 | 12/29 | 424
+                      </span>
+                    </div>
+                    <div className="mt-4 flex items-center justify-between border-t border-white/10 pt-4 font-mono text-sm">
+                      <span className="text-zinc-400">AMOUNT DUE</span>
+                      <span className="text-xl font-bold text-[#c8ff00]">
+                        {formatCurrencyExact(sandboxSession.totalCents)}
+                      </span>
+                    </div>
+                  </div>
+                </div>
+              )}
 
               {errorMsg && (
                 <p className="mt-4 border border-[#ff2e4c]/50 bg-[#ff2e4c]/10 p-3 font-mono text-xs text-[#ff2e4c]">
@@ -273,7 +533,11 @@ export default function CheckoutPage() {
                 <CheckCircle2 className="h-4 w-4" />
                 {confirmingSandbox
                   ? "COMMITTING STOCK & ORDER..."
-                  : `PAY ${formatCurrencyExact(sandboxSession.totalCents)} NOW`}
+                  : sandboxSession.mode === "gpay_sandbox"
+                    ? `PAY ${inrFormatted} VIA GOOGLE PAY`
+                    : sandboxSession.mode === "razorpay_sandbox"
+                      ? `PAY ${inrFormatted} VIA RAZORPAY`
+                      : `PAY ${formatCurrencyExact(sandboxSession.totalCents)} NOW`}
               </button>
             </div>
           ) : (
@@ -283,7 +547,7 @@ export default function CheckoutPage() {
             >
               <div className="border-b border-white/10 pb-4">
                 <p className="font-mono text-[10px] uppercase tracking-[0.2em] text-[#c8ff00]">
-                  STEP 01 // SHIPPING & DISPATCH
+                  STEP 01 // SHIPPING & PAYMENT GATEWAY
                 </p>
                 <h1 className="mt-1 font-display text-2xl font-extrabold uppercase text-white">
                   CHECKOUT DETAILS
@@ -299,7 +563,7 @@ export default function CheckoutPage() {
                     required
                     value={customerName}
                     onChange={(e) => setCustomerName(e.target.value)}
-                    placeholder="Marcus Vance"
+                    placeholder="Aryan Kumar"
                     className="w-full border border-white/15 bg-[#08080a] px-3.5 py-2.5 text-sm text-white focus:border-[#c8ff00] focus:outline-none"
                   />
                 </div>
@@ -355,7 +619,7 @@ export default function CheckoutPage() {
                 </div>
                 <div>
                   <label className="mb-1.5 block font-mono text-[11px] uppercase text-zinc-400">
-                    ZIP
+                    PIN / ZIP
                   </label>
                   <input
                     required
@@ -418,6 +682,83 @@ export default function CheckoutPage() {
                 </div>
               </div>
 
+              {/* Payment Gateway Selector */}
+              <div>
+                <p className="mb-2 font-mono text-[11px] uppercase text-zinc-400">
+                  PAYMENT GATEWAY
+                </p>
+                <div className="grid gap-3 sm:grid-cols-3">
+                  <button
+                    type="button"
+                    onClick={() => setPaymentMethod("gpay")}
+                    className={`flex flex-col justify-between border p-3.5 text-left transition-colors ${
+                      paymentMethod === "gpay"
+                        ? "border-[#c8ff00] bg-[#c8ff00]/10"
+                        : "border-white/15 bg-[#0b0b0e] hover:border-white/30"
+                    }`}
+                  >
+                    <div className="flex items-center justify-between">
+                      <Smartphone className="h-4 w-4 text-[#c8ff00]" />
+                      <span className="bg-[#c8ff00]/15 px-1.5 py-0.5 font-mono text-[9px] font-bold text-[#c8ff00]">
+                        INSTANT UPI
+                      </span>
+                    </div>
+                    <p className="mt-2.5 font-mono text-xs font-bold text-white">
+                      GOOGLE PAY / UPI
+                    </p>
+                    <p className="mt-0.5 text-[11px] text-zinc-400">
+                      GPay QR & VPA ({inrFormatted})
+                    </p>
+                  </button>
+
+                  <button
+                    type="button"
+                    onClick={() => setPaymentMethod("razorpay")}
+                    className={`flex flex-col justify-between border p-3.5 text-left transition-colors ${
+                      paymentMethod === "razorpay"
+                        ? "border-[#c8ff00] bg-[#c8ff00]/10"
+                        : "border-white/15 bg-[#0b0b0e] hover:border-white/30"
+                    }`}
+                  >
+                    <div className="flex items-center justify-between">
+                      <Wallet className="h-4 w-4 text-[#c8ff00]" />
+                      <span className="bg-white/10 px-1.5 py-0.5 font-mono text-[9px] text-zinc-300">
+                        INDIA / GLOBAL
+                      </span>
+                    </div>
+                    <p className="mt-2.5 font-mono text-xs font-bold text-white">
+                      RAZORPAY
+                    </p>
+                    <p className="mt-0.5 text-[11px] text-zinc-400">
+                      UPI, Cards, NetBanking ({inrFormatted})
+                    </p>
+                  </button>
+
+                  <button
+                    type="button"
+                    onClick={() => setPaymentMethod("stripe")}
+                    className={`flex flex-col justify-between border p-3.5 text-left transition-colors ${
+                      paymentMethod === "stripe"
+                        ? "border-[#c8ff00] bg-[#c8ff00]/10"
+                        : "border-white/15 bg-[#0b0b0e] hover:border-white/30"
+                    }`}
+                  >
+                    <div className="flex items-center justify-between">
+                      <CreditCard className="h-4 w-4 text-[#c8ff00]" />
+                      <span className="bg-white/10 px-1.5 py-0.5 font-mono text-[9px] text-zinc-300">
+                        USD CARDS
+                      </span>
+                    </div>
+                    <p className="mt-2.5 font-mono text-xs font-bold text-white">
+                      STRIPE CHECKOUT
+                    </p>
+                    <p className="mt-0.5 text-[11px] text-zinc-400">
+                      Global Visa / Mastercard
+                    </p>
+                  </button>
+                </div>
+              </div>
+
               {errorMsg && (
                 <div className="border border-[#ff2e4c]/50 bg-[#ff2e4c]/10 p-3 font-mono text-xs text-[#ff2e4c]">
                   {errorMsg}
@@ -432,7 +773,11 @@ export default function CheckoutPage() {
                 <Lock className="h-4 w-4" />
                 {submitting
                   ? "LOCKING INVENTORY..."
-                  : `LOCK STOCK & CONTINUE TO PAYMENT — ${formatCurrencyExact(totals.totalCents)}`}
+                  : paymentMethod === "gpay"
+                    ? `PAY ${inrFormatted} WITH GOOGLE PAY`
+                    : paymentMethod === "razorpay"
+                      ? `PAY ${inrFormatted} WITH RAZORPAY`
+                      : `LOCK STOCK & CONTINUE TO STRIPE — ${formatCurrencyExact(totals.totalCents)}`}
               </button>
             </form>
           )}
@@ -532,16 +877,20 @@ export default function CheckoutPage() {
                 </span>
               </div>
               <div className="flex justify-between border-t border-white/10 pt-3 text-base font-bold text-white">
-                <span>TOTAL</span>
-                <span className="text-[#c8ff00]">
+                <span>TOTAL (USD / INR)</span>
+                <span className="text-right text-[#c8ff00]">
                   {formatCurrencyExact(totals.totalCents)}
+                  <span className="block text-[11px] font-normal text-zinc-400">
+                    ≈ {inrFormatted}
+                  </span>
                 </span>
               </div>
             </div>
 
             <p className="mt-4 flex items-center gap-2 font-mono text-[10px] text-zinc-500">
               <ShieldCheck className="h-4 w-4 shrink-0 text-[#c8ff00]" />
-              256-bit TLS encrypted payment & atomic PostgreSQL stock locking.
+              Supports Google Pay (UPI), Razorpay HMAC verification, and
+              Stripe Checkout with 10-min stock locks.
             </p>
           </div>
         </div>

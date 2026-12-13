@@ -26,8 +26,9 @@ function createDbInstance(): { db: KineticDb; rawExec: (sql: string) => Promise<
   if (databaseUrl) {
     if (!g.__kineticPgClient) {
       g.__kineticPgClient = postgres(databaseUrl, {
-        max: 10,
+        max: 5,
         idle_timeout: 20,
+        prepare: false,
       });
     }
     const client = g.__kineticPgClient;
@@ -149,10 +150,13 @@ CREATE TABLE IF NOT EXISTS orders (
   payment_provider TEXT NOT NULL DEFAULT 'sandbox',
   stripe_session_id TEXT UNIQUE,
   stripe_payment_intent_id TEXT,
+  razorpay_order_id TEXT UNIQUE,
   tracking_number TEXT,
   created_at TIMESTAMP NOT NULL DEFAULT NOW(),
   updated_at TIMESTAMP NOT NULL DEFAULT NOW()
 );
+
+ALTER TABLE orders ADD COLUMN IF NOT EXISTS razorpay_order_id TEXT;
 
 CREATE TABLE IF NOT EXISTS order_items (
   id TEXT PRIMARY KEY,

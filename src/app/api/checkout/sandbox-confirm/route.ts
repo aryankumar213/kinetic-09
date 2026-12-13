@@ -8,6 +8,8 @@ import { markOrderPaidAndCommitStock } from "@/lib/inventory";
 const confirmSchema = z.object({
   orderId: z.string().min(1),
   reservationIds: z.array(z.string()).default([]),
+  gateway: z.enum(["gpay", "razorpay", "stripe"]).default("gpay"),
+  upiId: z.string().max(100).optional(),
 });
 
 export async function POST(req: Request) {
@@ -15,7 +17,10 @@ export async function POST(req: Request) {
     const body = await req.json();
     const parsed = confirmSchema.safeParse(body);
     if (!parsed.success) {
-      return NextResponse.json({ error: "Invalid confirmation payload." }, { status: 400 });
+      return NextResponse.json(
+        { error: "Invalid confirmation payload." },
+        { status: 400 }
+      );
     }
 
     const db = await getDb();
@@ -28,9 +33,23 @@ export async function POST(req: Request) {
       return NextResponse.json({ error: "Order not found." }, { status: 404 });
     }
 
+    const prefix =
+      parsed.data.gateway === "gpay"
+        ? "gpay_upi"
+        : parsed.data.gateway === "razorpay"
+          ? "pay_rzp"
+          : "pi_sandbox";
+
+    await db
+      .update(orders)
+      .set({
+        paymentProvider: `${parsed.data.gateway}-sandbox`,
+      })
+      .where(eq(orders.id, order.id));
+
     await markOrderPaidAndCommitStock(db, {
       orderId: order.id,
-      stripePaymentIntentId: `pi_sandbox_${crypto.randomUUID().slice(0, 12)}`,
+      stripePaymentIntentId: `${prefix}_${crypto.randomUUID().slice(0, 12)}`,
       reservationIds: parsed.data.reservationIds,
     });
 
@@ -38,6 +57,7 @@ export async function POST(req: Request) {
       ok: true,
       orderId: order.id,
       orderNumber: order.orderNumber,
+      gateway: parsed.data.gateway,
       status: "paid",
     });
   } catch (error) {

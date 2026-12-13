@@ -103,9 +103,10 @@ export const orders = pgTable("orders", {
   totalCents: integer("total_cents").notNull(),
   promoCode: text("promo_code"),
   status: text("status").notNull().default("pending"), // 'pending' | 'paid' | 'packed' | 'shipped' | 'delivered' | 'cancelled'
-  paymentProvider: text("payment_provider").notNull().default("sandbox"), // 'stripe' | 'sandbox'
+  paymentProvider: text("payment_provider").notNull().default("sandbox"), // 'stripe' | 'razorpay' | 'gpay' | 'sandbox'
   stripeSessionId: text("stripe_session_id").unique(),
   stripePaymentIntentId: text("stripe_payment_intent_id"),
+  razorpayOrderId: text("razorpay_order_id").unique(),
   trackingNumber: text("tracking_number"),
   createdAt: timestamp("created_at").notNull().defaultNow(),
   updatedAt: timestamp("updated_at").notNull().defaultNow(),

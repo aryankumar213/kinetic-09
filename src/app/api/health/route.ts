@@ -1,5 +1,6 @@
 import { NextResponse } from "next/server";
 import { getDb, isPostgresUrlConfigured } from "@/db";
+import { isRazorpayConfigured } from "@/lib/razorpay";
 import { isStripeConfigured } from "@/lib/stripe";
 
 export async function GET() {
@@ -9,7 +10,11 @@ export async function GET() {
       ok: true,
       brand: "KINETIC // 09",
       database: isPostgresUrlConfigured() ? "postgresql" : "pglite-embedded",
-      payments: isStripeConfigured() ? "stripe" : "sandbox",
+      gateways: {
+        razorpay: isRazorpayConfigured() ? "live" : "sandbox",
+        gpay: isRazorpayConfigured() ? "razorpay-upi" : "sandbox-upi",
+        stripe: isStripeConfigured() ? "live" : "sandbox",
+      },
       timestamp: new Date().toISOString(),
     });
   } catch (error) {

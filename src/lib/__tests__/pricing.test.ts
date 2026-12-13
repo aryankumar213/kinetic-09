@@ -1,9 +1,15 @@
+import crypto from "crypto";
 import { describe, expect, it } from "vitest";
 import {
   calculateOrderTotals,
   getAvailableStock,
   isValidStatusTransition,
 } from "../pricing";
+import {
+  usdCentsToInrPaise,
+  verifyRazorpayPaymentSignature,
+  verifyRazorpayWebhookSignature,
+} from "../razorpay";
 
 describe("KINETIC // 09 pricing engine", () => {
   it("unlocks free standard shipping at $250+ subtotal", () => {
@@ -78,5 +84,56 @@ describe("inventory & order state machine", () => {
     expect(isValidStatusTransition("shipped", "paid")).toBe(false);
     expect(isValidStatusTransition("delivered", "cancelled")).toBe(false);
     expect(isValidStatusTransition("paid", "cancelled")).toBe(true);
+  });
+});
+
+describe("Razorpay & Google Pay (UPI) verification", () => {
+  it("converts USD cents to INR paise accurately", () => {
+    expect(usdCentsToInrPaise(10000, 85)).toBe(850000); // $100 -> Rs. 8500 (850000 paise)
+  });
+
+  it("verifies valid Razorpay payment HMAC-SHA256 signatures and rejects tampering", () => {
+    const secret = "rzp_test_secret_key_123";
+    const orderId = "order_KN09Test123";
+    const paymentId = "pay_GPayTest456";
+    const sig = crypto
+      .createHmac("sha256", secret)
+      .update(`${orderId}|${paymentId}`)
+      .digest("hex");
+
+    expect(
+      verifyRazorpayPaymentSignature({
+        razorpayOrderId: orderId,
+        razorpayPaymentId: paymentId,
+        razorpaySignature: sig,
+        secret,
+      })
+    ).toBe(true);
+
+    expect(
+      verifyRazorpayPaymentSignature({
+        razorpayOrderId: orderId,
+        razorpayPaymentId: paymentId,
+        razorpaySignature: "0".repeat(sig.length),
+        secret,
+      })
+    ).toBe(false);
+  });
+
+  it("verifies Razorpay webhook payload signatures", () => {
+    const webhookSecret = "whsec_rzp_999";
+    const rawBody = JSON.stringify({ event: "payment.captured" });
+    const sig = crypto
+      .createHmac("sha256", webhookSecret)
+      .update(rawBody)
+      .digest("hex");
+
+    expect(
+      verifyRazorpayWebhookSignature({
+        rawBody,
+        signature: sig,
+        webhookSecret,
+      })
+    ).toBe(true);
   });
 });

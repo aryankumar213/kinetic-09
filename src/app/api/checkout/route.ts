@@ -16,6 +16,12 @@ import {
   reserveStockForSession,
 } from "@/lib/inventory";
 import { calculateOrderTotals, type PromoRule } from "@/lib/pricing";
+import {
+  createRazorpayOrder,
+  getRazorpayKeyId,
+  isRazorpayConfigured,
+  usdCentsToInrPaise,
+} from "@/lib/razorpay";
 import { getStripeClient } from "@/lib/stripe";
 
 const checkoutSchema = z.object({
@@ -30,6 +36,7 @@ const checkoutSchema = z.object({
   customerName: z.string().min(2).max(100),
   email: z.string().email(),
   shippingMethod: z.enum(["standard", "express"]).default("standard"),
+  paymentMethod: z.enum(["gpay", "razorpay", "stripe"]).default("gpay"),
   promoCode: z.string().max(40).optional(),
   shippingAddress: z.object({
     line1: z.string().min(4).max(200),
@@ -135,7 +142,20 @@ export async function POST(req: Request) {
 
     const orderId = `ord-${crypto.randomUUID()}`;
     const orderNumber = `KN09-${Math.floor(1000 + Math.random() * 9000)}`;
-    const stripe = getStripeClient();
+    const chosenMethod = parsed.data.paymentMethod;
+    const stripe = chosenMethod === "stripe" ? getStripeClient() : null;
+    const razorpayLive =
+      (chosenMethod === "razorpay" || chosenMethod === "gpay") &&
+      isRazorpayConfigured();
+
+    const paymentProviderLabel =
+      chosenMethod === "stripe"
+        ? stripe
+          ? "stripe"
+          : "sandbox"
+        : razorpayLive
+          ? chosenMethod
+          : "sandbox";
 
     await db.insert(orders).values({
       id: orderId,
@@ -151,7 +171,7 @@ export async function POST(req: Request) {
       totalCents: totals.totalCents,
       promoCode: totals.discountCents > 0 ? promoRule?.code ?? null : null,
       status: "pending",
-      paymentProvider: stripe ? "stripe" : "sandbox",
+      paymentProvider: paymentProviderLabel,
       trackingNumber: `KN-TRK-${Math.floor(100000 + Math.random() * 900000)}`,
     });
 
@@ -169,6 +189,66 @@ export async function POST(req: Request) {
       });
     }
 
+    // 1. Razorpay / Google Pay (UPI) live gateway
+    if (chosenMethod === "razorpay" || chosenMethod === "gpay") {
+      const currency =
+        process.env.RAZORPAY_CURRENCY?.trim().toUpperCase() === "USD"
+          ? "USD"
+          : "INR";
+      const razorpayAmount =
+        currency === "INR"
+          ? usdCentsToInrPaise(totals.totalCents)
+          : totals.totalCents;
+
+      if (razorpayLive) {
+        const rzpOrder = await createRazorpayOrder({
+          amountSubunits: razorpayAmount,
+          currency,
+          receipt: orderNumber,
+          notes: {
+            orderId,
+            orderNumber,
+            preferredMethod: chosenMethod,
+            reservationIds: JSON.stringify(reservationIds),
+          },
+        });
+
+        await db
+          .update(orders)
+          .set({ razorpayOrderId: rzpOrder.id })
+          .where(eq(orders.id, orderId));
+
+        return NextResponse.json({
+          mode: "razorpay",
+          preferredMethod: chosenMethod === "gpay" ? "upi" : "all",
+          razorpayKeyId: getRazorpayKeyId(),
+          razorpayOrderId: rzpOrder.id,
+          razorpayAmount: rzpOrder.amount,
+          razorpayCurrency: rzpOrder.currency,
+          orderId,
+          orderNumber,
+          reservationIds,
+          expiresAt: expiresAt.toISOString(),
+          totals,
+        });
+      }
+
+      const inrRupees = (usdCentsToInrPaise(totals.totalCents) / 100).toFixed(2);
+      const upiUri = `upi://pay?pa=kinetic09@okaxis&pn=KINETIC%2009&tr=${orderNumber}&tn=Drop09%20${orderNumber}&am=${inrRupees}&cu=INR`;
+
+      return NextResponse.json({
+        mode: chosenMethod === "gpay" ? "gpay_sandbox" : "razorpay_sandbox",
+        inrAmountPaise: usdCentsToInrPaise(totals.totalCents),
+        upiUri,
+        orderId,
+        orderNumber,
+        reservationIds,
+        expiresAt: expiresAt.toISOString(),
+        totals,
+      });
+    }
+
+    // 2. Stripe Checkout live gateway
     if (stripe) {
       const origin =
         req.headers.get("origin") ||
@@ -230,7 +310,9 @@ export async function POST(req: Request) {
         mode: "payment",
         customer_email: parsed.data.email.trim().toLowerCase(),
         line_items: lineItems,
-        ...(discountCouponId ? { discounts: [{ coupon: discountCouponId }] } : {}),
+        ...(discountCouponId
+          ? { discounts: [{ coupon: discountCouponId }] }
+          : {}),
         metadata: {
           orderId,
           orderNumber,

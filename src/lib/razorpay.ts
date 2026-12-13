@@ -2,14 +2,25 @@ import crypto from "crypto";
 
 export const DEFAULT_USD_TO_INR_RATE = 85;
 
+function cleanEnv(val?: string): string {
+  return (val ?? "").trim().replace(/^["']|["']$/g, "");
+}
+
 export function isRazorpayConfigured(): boolean {
-  const keyId = process.env.RAZORPAY_KEY_ID?.trim();
-  const keySecret = process.env.RAZORPAY_KEY_SECRET?.trim();
+  const keyId = cleanEnv(process.env.RAZORPAY_KEY_ID);
+  const keySecret = cleanEnv(process.env.RAZORPAY_KEY_SECRET);
   return Boolean(keyId && keySecret && keyId.startsWith("rzp_"));
 }
 
+export function getRazorpayKeyMode(): "test" | "live" | "none" {
+  const keyId = cleanEnv(process.env.RAZORPAY_KEY_ID);
+  if (keyId.startsWith("rzp_test_")) return "test";
+  if (keyId.startsWith("rzp_live_")) return "live";
+  return "none";
+}
+
 export function getRazorpayKeyId(): string | null {
-  return process.env.RAZORPAY_KEY_ID?.trim() || null;
+  return cleanEnv(process.env.RAZORPAY_KEY_ID) || null;
 }
 
 export function usdCentsToInrPaise(
@@ -37,8 +48,8 @@ export async function createRazorpayOrder(params: {
   receipt: string;
   notes?: Record<string, string>;
 }): Promise<{ id: string; amount: number; currency: string }> {
-  const keyId = process.env.RAZORPAY_KEY_ID?.trim();
-  const keySecret = process.env.RAZORPAY_KEY_SECRET?.trim();
+  const keyId = cleanEnv(process.env.RAZORPAY_KEY_ID);
+  const keySecret = cleanEnv(process.env.RAZORPAY_KEY_SECRET);
   if (!keyId || !keySecret) {
     throw new Error("Razorpay credentials are not configured.");
   }

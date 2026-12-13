@@ -38,6 +38,7 @@ const checkoutSchema = z.object({
   email: z.string().email(),
   shippingMethod: z.enum(["standard", "express"]).default("standard"),
   paymentMethod: z.enum(["gpay", "razorpay", "stripe"]).default("gpay"),
+  forceSandbox: z.boolean().optional(),
   promoCode: z.string().max(40).optional(),
   shippingAddress: z.object({
     line1: z.string().min(4).max(200),
@@ -149,8 +150,11 @@ export async function POST(req: Request) {
     createdOrderId = orderId;
     const orderNumber = `KN09-${Math.floor(1000 + Math.random() * 9000)}`;
     const chosenMethod = parsed.data.paymentMethod;
-    const stripe = chosenMethod === "stripe" ? getStripeClient() : null;
+    const useSandboxOnly = Boolean(parsed.data.forceSandbox);
+    const stripe =
+      !useSandboxOnly && chosenMethod === "stripe" ? getStripeClient() : null;
     const razorpayLive =
+      !useSandboxOnly &&
       (chosenMethod === "razorpay" || chosenMethod === "gpay") &&
       isRazorpayConfigured();
 

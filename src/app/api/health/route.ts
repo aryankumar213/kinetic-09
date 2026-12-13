@@ -1,6 +1,6 @@
 import { NextResponse } from "next/server";
 import { getDb, isPostgresUrlConfigured } from "@/db";
-import { isRazorpayConfigured } from "@/lib/razorpay";
+import { getRazorpayKeyMode, isRazorpayConfigured } from "@/lib/razorpay";
 import { isStripeConfigured } from "@/lib/stripe";
 
 export async function GET() {
@@ -12,6 +12,7 @@ export async function GET() {
       database: isPostgresUrlConfigured() ? "postgresql" : "pglite-embedded",
       gateways: {
         razorpay: isRazorpayConfigured() ? "live" : "sandbox",
+        razorpayKeyMode: getRazorpayKeyMode(),
         gpay: isRazorpayConfigured() ? "razorpay-upi" : "sandbox-upi",
         stripe: isStripeConfigured() ? "live" : "sandbox",
       },

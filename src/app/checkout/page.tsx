@@ -206,8 +206,11 @@ export default function CheckoutPage() {
     rzp.open();
   }
 
-  async function handleInitializeCheckout(e: React.FormEvent) {
-    e.preventDefault();
+  async function handleInitializeCheckout(
+    e?: React.FormEvent,
+    forceSandbox = false
+  ) {
+    if (e) e.preventDefault();
     setErrorMsg(null);
     setSubmitting(true);
     try {
@@ -223,6 +226,7 @@ export default function CheckoutPage() {
           email,
           shippingMethod,
           paymentMethod,
+          forceSandbox,
           promoCode: appliedPromo?.code,
           shippingAddress: {
             line1,
@@ -774,8 +778,28 @@ export default function CheckoutPage() {
               </div>
 
               {errorMsg && (
-                <div className="border border-[#ff2e4c]/50 bg-[#ff2e4c]/10 p-3 font-mono text-xs text-[#ff2e4c]">
-                  {errorMsg}
+                <div className="space-y-3 border border-[#ff2e4c]/50 bg-[#ff2e4c]/10 p-4 font-mono text-xs text-[#ff2e4c]">
+                  <p>{errorMsg}</p>
+                  {errorMsg.toLowerCase().includes("razorpay") && (
+                    <div className="border-t border-[#ff2e4c]/30 pt-3 text-zinc-300">
+                      <p className="text-[11px]">
+                        Razorpay returned Access Denied (usually pending
+                        Website/App verification or Live vs Test key mismatch).
+                        You can still complete checkout right now using the
+                        built-in Sandbox Terminal:
+                      </p>
+                      <button
+                        type="button"
+                        disabled={submitting}
+                        onClick={() =>
+                          void handleInitializeCheckout(undefined, true)
+                        }
+                        className="mt-2.5 bg-white px-3.5 py-2 font-mono text-[11px] font-bold uppercase text-[#08080a] hover:bg-[#c8ff00]"
+                      >
+                        CONTINUE WITH BUILT-IN SANDBOX TERMINAL →
+                      </button>
+                    </div>
+                  )}
                 </div>
               )}
 

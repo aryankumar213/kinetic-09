@@ -1,5 +1,5 @@
 import { SignJWT, jwtVerify } from "jose";
-import { cookies } from "next/headers";
+import { cookies, headers } from "next/headers";
 
 export interface SessionPayload {
   userId: string;
@@ -62,13 +62,32 @@ export async function getSession(): Promise<SessionPayload | null> {
   return verifySessionToken(token);
 }
 
+async function isHttpsRequest(): Promise<boolean> {
+  try {
+    const h = await headers();
+    const proto = h.get("x-forwarded-proto");
+    if (proto) return proto.split(",")[0].trim() === "https";
+    const host = h.get("host") ?? "";
+    if (host.startsWith("localhost") || host.startsWith("127.0.0.1")) {
+      return false;
+    }
+  } catch {
+    // ignore outside request context
+  }
+  return Boolean(
+    process.env.VERCEL === "1" ||
+      process.env.NEXT_PUBLIC_APP_URL?.startsWith("https://")
+  );
+}
+
 export async function setSessionCookie(payload: SessionPayload): Promise<void> {
   const token = await signSessionToken(payload);
   const cookieStore = await cookies();
+  const secure = await isHttpsRequest();
   cookieStore.set(SESSION_COOKIE_NAME, token, {
     httpOnly: true,
     sameSite: "lax",
-    secure: process.env.NODE_ENV === "production",
+    secure,
     path: "/",
     maxAge: 60 * 60 * 24 * 7,
   });
@@ -84,10 +103,11 @@ export async function getOrCreateGuestToken(): Promise<string> {
   const existing = cookieStore.get(GUEST_TOKEN_COOKIE_NAME)?.value;
   if (existing) return existing;
   const created = crypto.randomUUID();
+  const secure = await isHttpsRequest();
   cookieStore.set(GUEST_TOKEN_COOKIE_NAME, created, {
     httpOnly: true,
     sameSite: "lax",
-    secure: process.env.NODE_ENV === "production",
+    secure,
     path: "/",
     maxAge: 60 * 60 * 24 * 30,
   });

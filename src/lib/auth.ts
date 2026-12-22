@@ -5,18 +5,61 @@ export interface SessionPayload {
   userId: string;
   email: string;
   name: string;
-  title: string;
-  avatarColor: string;
-  role: "member" | "admin";
+  role: "buyer" | "admin";
 }
 
-const SESSION_COOKIE_NAME = "relay_session";
+const SESSION_COOKIE_NAME = "kinetic_session";
+const GUEST_TOKEN_COOKIE_NAME = "kinetic_guest_token";
 
 function getSecretKey(): Uint8Array {
   const secret =
     process.env.AUTH_SECRET ||
-    "relay-ai-dev-secret-change-in-production-min-32-chars";
+    "kinetic-09-dev-secret-change-in-production-min-32-chars";
   return new TextEncoder().encode(secret);
+}
+
+export async function signSessionToken(payload: SessionPayload): Promise<string> {
+  return new SignJWT({
+    userId: payload.userId,
+    email: payload.email,
+    name: payload.name,
+    role: payload.role,
+  })
+    .setProtectedHeader({ alg: "HS256" })
+    .setIssuedAt()
+    .setExpirationTime("7d")
+    .sign(getSecretKey());
+}
+
+export async function verifySessionToken(
+  token: string
+): Promise<SessionPayload | null> {
+  try {
+    const { payload } = await jwtVerify(token, getSecretKey());
+    if (
+      typeof payload.userId === "string" &&
+      typeof payload.email === "string" &&
+      typeof payload.name === "string" &&
+      (payload.role === "buyer" || payload.role === "admin")
+    ) {
+      return {
+        userId: payload.userId,
+        email: payload.email,
+        name: payload.name,
+        role: payload.role,
+      };
+    }
+    return null;
+  } catch {
+    return null;
+  }
+}
+
+export async function getSession(): Promise<SessionPayload | null> {
+  const cookieStore = await cookies();
+  const token = cookieStore.get(SESSION_COOKIE_NAME)?.value;
+  if (!token) return null;
+  return verifySessionToken(token);
 }
 
 async function isHttpsRequest(): Promise<boolean> {
@@ -37,53 +80,6 @@ async function isHttpsRequest(): Promise<boolean> {
   );
 }
 
-export async function signSessionToken(payload: SessionPayload): Promise<string> {
-  return new SignJWT({ ...payload })
-    .setProtectedHeader({ alg: "HS256" })
-    .setIssuedAt()
-    .setExpirationTime("7d")
-    .sign(getSecretKey());
-}
-
-export async function verifySessionToken(
-  token: string
-): Promise<SessionPayload | null> {
-  try {
-    const { payload } = await jwtVerify(token, getSecretKey());
-    if (
-      typeof payload.userId === "string" &&
-      typeof payload.email === "string" &&
-      typeof payload.name === "string" &&
-      (payload.role === "member" || payload.role === "admin")
-    ) {
-      return {
-        userId: payload.userId,
-        email: payload.email,
-        name: payload.name,
-        title:
-          typeof payload.title === "string"
-            ? payload.title
-            : "Full-Stack Engineer",
-        avatarColor:
-          typeof payload.avatarColor === "string"
-            ? payload.avatarColor
-            : "#6366f1",
-        role: payload.role,
-      };
-    }
-    return null;
-  } catch {
-    return null;
-  }
-}
-
-export async function getSession(): Promise<SessionPayload | null> {
-  const cookieStore = await cookies();
-  const token = cookieStore.get(SESSION_COOKIE_NAME)?.value;
-  if (!token) return null;
-  return verifySessionToken(token);
-}
-
 export async function setSessionCookie(payload: SessionPayload): Promise<void> {
   const token = await signSessionToken(payload);
   const cookieStore = await cookies();
@@ -100,4 +96,20 @@ export async function setSessionCookie(payload: SessionPayload): Promise<void> {
 export async function clearSessionCookie(): Promise<void> {
   const cookieStore = await cookies();
   cookieStore.delete(SESSION_COOKIE_NAME);
+}
+
+export async function getOrCreateGuestToken(): Promise<string> {
+  const cookieStore = await cookies();
+  const existing = cookieStore.get(GUEST_TOKEN_COOKIE_NAME)?.value;
+  if (existing) return existing;
+  const created = crypto.randomUUID();
+  const secure = await isHttpsRequest();
+  cookieStore.set(GUEST_TOKEN_COOKIE_NAME, created, {
+    httpOnly: true,
+    sameSite: "lax",
+    secure,
+    path: "/",
+    maxAge: 60 * 60 * 24 * 30,
+  });
+  return created;
 }

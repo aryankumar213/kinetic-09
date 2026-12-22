@@ -7,59 +7,57 @@ import fs from "fs";
 import * as schema from "./schema";
 import { seedDatabase } from "./seed-data";
 
-export type RelayDb =
+export type KineticDb =
   | PgliteDatabase<typeof schema>
   | PostgresJsDatabase<typeof schema>;
 
 type GlobalDbState = typeof globalThis & {
-  __relayDb?: RelayDb;
-  __relayPglite?: PGlite;
-  __relayPgClient?: ReturnType<typeof postgres>;
-  __relayInitPromise?: Promise<void>;
+  __kineticDb?: KineticDb;
+  __kineticPglite?: PGlite;
+  __kineticPgClient?: ReturnType<typeof postgres>;
+  __kineticInitPromise?: Promise<void>;
 };
 
 const g = globalThis as GlobalDbState;
 
-function createDbInstance(): {
-  db: RelayDb;
-  rawExec: (sql: string) => Promise<void>;
-} {
+function createDbInstance(): { db: KineticDb; rawExec: (sql: string) => Promise<void> } {
   const databaseUrl = process.env.DATABASE_URL?.trim();
 
   if (databaseUrl) {
-    if (!g.__relayPgClient) {
-      g.__relayPgClient = postgres(databaseUrl, {
+    if (!g.__kineticPgClient) {
+      g.__kineticPgClient = postgres(databaseUrl, {
         max: 5,
         idle_timeout: 20,
         prepare: false,
       });
     }
-    const client = g.__relayPgClient;
-    if (!g.__relayDb) {
-      g.__relayDb = drizzlePostgres(client, { schema });
+    const client = g.__kineticPgClient;
+    if (!g.__kineticDb) {
+      g.__kineticDb = drizzlePostgres(client, { schema });
     }
     return {
-      db: g.__relayDb,
+      db: g.__kineticDb,
       rawExec: async (sqlStr: string) => {
         await client.unsafe(sqlStr);
       },
     };
   }
 
-  if (!g.__relayPglite) {
+  // Local persistent PostgreSQL via PGlite (zero-config fallback)
+  if (!g.__kineticPglite) {
     const dataDir =
       process.env.VERCEL === "1"
-        ? "/tmp/.pglite-relay"
+        ? "/tmp/.pglite"
         : path.join(process.cwd(), ".pglite");
     fs.mkdirSync(dataDir, { recursive: true });
-    g.__relayPglite = new PGlite(dataDir);
+    g.__kineticPglite = new PGlite(dataDir);
   }
-  const pglite = g.__relayPglite;
-  if (!g.__relayDb) {
-    g.__relayDb = drizzlePglite(pglite, { schema });
+  const pglite = g.__kineticPglite;
+  if (!g.__kineticDb) {
+    g.__kineticDb = drizzlePglite(pglite, { schema });
   }
   return {
-    db: g.__relayDb,
+    db: g.__kineticDb,
     rawExec: async (sqlStr: string) => {
       await pglite.exec(sqlStr);
     },
@@ -71,86 +69,160 @@ CREATE TABLE IF NOT EXISTS users (
   id TEXT PRIMARY KEY,
   email TEXT NOT NULL UNIQUE,
   name TEXT NOT NULL,
-  title TEXT NOT NULL DEFAULT 'Full-Stack Engineer',
-  avatar_color TEXT NOT NULL DEFAULT '#6366f1',
   password_hash TEXT NOT NULL,
-  role TEXT NOT NULL DEFAULT 'member',
-  last_seen_at TIMESTAMP NOT NULL DEFAULT NOW(),
+  role TEXT NOT NULL DEFAULT 'buyer',
   created_at TIMESTAMP NOT NULL DEFAULT NOW()
 );
 
-ALTER TABLE users ADD COLUMN IF NOT EXISTS title TEXT NOT NULL DEFAULT 'Full-Stack Engineer';
-ALTER TABLE users ADD COLUMN IF NOT EXISTS avatar_color TEXT NOT NULL DEFAULT '#6366f1';
-ALTER TABLE users ADD COLUMN IF NOT EXISTS last_seen_at TIMESTAMP NOT NULL DEFAULT NOW();
+CREATE TABLE IF NOT EXISTS drops (
+  id TEXT PRIMARY KEY,
+  code TEXT NOT NULL UNIQUE,
+  title TEXT NOT NULL,
+  subtitle TEXT NOT NULL,
+  status TEXT NOT NULL DEFAULT 'live',
+  starts_at TIMESTAMP NOT NULL,
+  ends_at TIMESTAMP,
+  hero_image TEXT NOT NULL
+);
 
-CREATE TABLE IF NOT EXISTS channels (
+CREATE TABLE IF NOT EXISTS products (
   id TEXT PRIMARY KEY,
   slug TEXT NOT NULL UNIQUE,
+  sku TEXT NOT NULL UNIQUE,
   name TEXT NOT NULL,
+  tagline TEXT NOT NULL,
   description TEXT NOT NULL,
-  type TEXT NOT NULL DEFAULT 'public',
-  dm_key TEXT UNIQUE,
-  created_by TEXT REFERENCES users(id),
+  category TEXT NOT NULL,
+  drop_id TEXT REFERENCES drops(id),
+  price_cents INTEGER NOT NULL,
+  compare_at_cents INTEGER,
+  colorway TEXT NOT NULL,
+  material TEXT NOT NULL,
+  badge TEXT,
+  images TEXT NOT NULL,
+  specs TEXT NOT NULL,
+  featured BOOLEAN NOT NULL DEFAULT FALSE,
+  active BOOLEAN NOT NULL DEFAULT TRUE,
   created_at TIMESTAMP NOT NULL DEFAULT NOW()
 );
 
-CREATE TABLE IF NOT EXISTS messages (
+CREATE TABLE IF NOT EXISTS product_variants (
   id TEXT PRIMARY KEY,
-  channel_id TEXT NOT NULL REFERENCES channels(id) ON DELETE CASCADE,
-  user_id TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
-  parent_id TEXT,
-  content TEXT NOT NULL,
-  is_ai BOOLEAN NOT NULL DEFAULT FALSE,
-  ai_model TEXT,
-  pinned BOOLEAN NOT NULL DEFAULT FALSE,
-  edited_at TIMESTAMP,
-  created_at TIMESTAMP NOT NULL DEFAULT NOW()
+  product_id TEXT NOT NULL REFERENCES products(id) ON DELETE CASCADE,
+  size TEXT NOT NULL,
+  stock INTEGER NOT NULL DEFAULT 0,
+  reserved INTEGER NOT NULL DEFAULT 0
 );
+CREATE UNIQUE INDEX IF NOT EXISTS product_variants_product_size_idx
+  ON product_variants (product_id, size);
 
-CREATE TABLE IF NOT EXISTS message_reactions (
+CREATE TABLE IF NOT EXISTS stock_reservations (
   id TEXT PRIMARY KEY,
-  message_id TEXT NOT NULL REFERENCES messages(id) ON DELETE CASCADE,
-  user_id TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
-  emoji TEXT NOT NULL,
-  created_at TIMESTAMP NOT NULL DEFAULT NOW()
-);
-CREATE UNIQUE INDEX IF NOT EXISTS message_reactions_unique_idx
-  ON message_reactions (message_id, user_id, emoji);
-
-CREATE TABLE IF NOT EXISTS channel_tasks (
-  id TEXT PRIMARY KEY,
-  channel_id TEXT NOT NULL REFERENCES channels(id) ON DELETE CASCADE,
-  title TEXT NOT NULL,
-  assignee_name TEXT NOT NULL DEFAULT 'Unassigned',
-  priority TEXT NOT NULL DEFAULT 'medium',
-  status TEXT NOT NULL DEFAULT 'todo',
-  source_message_id TEXT,
-  created_at TIMESTAMP NOT NULL DEFAULT NOW()
-);
-
-CREATE TABLE IF NOT EXISTS typing_events (
-  channel_id TEXT NOT NULL REFERENCES channels(id) ON DELETE CASCADE,
-  user_id TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
-  user_name TEXT NOT NULL,
+  session_token TEXT NOT NULL,
+  user_id TEXT,
+  variant_id TEXT NOT NULL REFERENCES product_variants(id) ON DELETE CASCADE,
+  quantity INTEGER NOT NULL,
+  status TEXT NOT NULL DEFAULT 'active',
   expires_at TIMESTAMP NOT NULL,
-  PRIMARY KEY (channel_id, user_id)
+  created_at TIMESTAMP NOT NULL DEFAULT NOW()
+);
+
+CREATE TABLE IF NOT EXISTS promo_codes (
+  id TEXT PRIMARY KEY,
+  code TEXT NOT NULL UNIQUE,
+  discount_type TEXT NOT NULL,
+  discount_value INTEGER NOT NULL,
+  min_order_cents INTEGER NOT NULL DEFAULT 0,
+  active BOOLEAN NOT NULL DEFAULT TRUE
+);
+
+CREATE TABLE IF NOT EXISTS orders (
+  id TEXT PRIMARY KEY,
+  order_number TEXT NOT NULL UNIQUE,
+  user_id TEXT REFERENCES users(id),
+  email TEXT NOT NULL,
+  customer_name TEXT NOT NULL,
+  shipping_address TEXT NOT NULL,
+  subtotal_cents INTEGER NOT NULL,
+  discount_cents INTEGER NOT NULL DEFAULT 0,
+  shipping_cents INTEGER NOT NULL DEFAULT 0,
+  tax_cents INTEGER NOT NULL DEFAULT 0,
+  total_cents INTEGER NOT NULL,
+  promo_code TEXT,
+  status TEXT NOT NULL DEFAULT 'pending',
+  payment_provider TEXT NOT NULL DEFAULT 'sandbox',
+  stripe_session_id TEXT UNIQUE,
+  stripe_payment_intent_id TEXT,
+  razorpay_order_id TEXT UNIQUE,
+  tracking_number TEXT,
+  created_at TIMESTAMP NOT NULL DEFAULT NOW(),
+  updated_at TIMESTAMP NOT NULL DEFAULT NOW()
+);
+
+ALTER TABLE orders ADD COLUMN IF NOT EXISTS razorpay_order_id TEXT;
+
+CREATE TABLE IF NOT EXISTS order_items (
+  id TEXT PRIMARY KEY,
+  order_id TEXT NOT NULL REFERENCES orders(id) ON DELETE CASCADE,
+  product_id TEXT NOT NULL,
+  variant_id TEXT NOT NULL,
+  product_name TEXT NOT NULL,
+  product_image TEXT NOT NULL,
+  size TEXT NOT NULL,
+  quantity INTEGER NOT NULL,
+  unit_price_cents INTEGER NOT NULL
+);
+
+CREATE TABLE IF NOT EXISTS wishlist_items (
+  id TEXT PRIMARY KEY,
+  user_id TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+  product_id TEXT NOT NULL REFERENCES products(id) ON DELETE CASCADE,
+  created_at TIMESTAMP NOT NULL DEFAULT NOW()
+);
+CREATE UNIQUE INDEX IF NOT EXISTS wishlist_user_product_idx
+  ON wishlist_items (user_id, product_id);
+
+CREATE TABLE IF NOT EXISTS reviews (
+  id TEXT PRIMARY KEY,
+  product_id TEXT NOT NULL REFERENCES products(id) ON DELETE CASCADE,
+  user_id TEXT,
+  author_name TEXT NOT NULL,
+  rating INTEGER NOT NULL,
+  fit_feedback TEXT NOT NULL,
+  comment TEXT NOT NULL,
+  verified BOOLEAN NOT NULL DEFAULT TRUE,
+  created_at TIMESTAMP NOT NULL DEFAULT NOW()
+);
+
+CREATE TABLE IF NOT EXISTS restock_alerts (
+  id TEXT PRIMARY KEY,
+  email TEXT NOT NULL,
+  product_id TEXT NOT NULL REFERENCES products(id) ON DELETE CASCADE,
+  size TEXT NOT NULL,
+  created_at TIMESTAMP NOT NULL DEFAULT NOW()
+);
+
+CREATE TABLE IF NOT EXISTS webhook_events (
+  id TEXT PRIMARY KEY,
+  type TEXT NOT NULL,
+  processed_at TIMESTAMP NOT NULL DEFAULT NOW()
 );
 `;
 
-export async function getDb(): Promise<RelayDb> {
+export async function getDb(): Promise<KineticDb> {
   const { db, rawExec } = createDbInstance();
 
-  if (!g.__relayInitPromise) {
-    g.__relayInitPromise = (async () => {
+  if (!g.__kineticInitPromise) {
+    g.__kineticInitPromise = (async () => {
       await rawExec(DDL_STATEMENTS);
       await seedDatabase(db);
     })().catch((err) => {
-      g.__relayInitPromise = undefined;
+      g.__kineticInitPromise = undefined;
       throw err;
     });
   }
 
-  await g.__relayInitPromise;
+  await g.__kineticInitPromise;
   return db;
 }
 

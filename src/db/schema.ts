@@ -1,98 +1,174 @@
 import {
   pgTable,
   text,
+  integer,
   boolean,
   timestamp,
   uniqueIndex,
-  primaryKey,
 } from "drizzle-orm/pg-core";
 
 export const users = pgTable("users", {
   id: text("id").primaryKey(),
   email: text("email").notNull().unique(),
   name: text("name").notNull(),
-  title: text("title").notNull().default("Full-Stack Engineer"),
-  avatarColor: text("avatar_color").notNull().default("#6366f1"),
   passwordHash: text("password_hash").notNull(),
-  role: text("role").notNull().default("member"), // 'member' | 'admin' | 'ai'
-  lastSeenAt: timestamp("last_seen_at").notNull().defaultNow(),
+  role: text("role").notNull().default("buyer"), // 'buyer' | 'admin'
   createdAt: timestamp("created_at").notNull().defaultNow(),
 });
 
-export const channels = pgTable("channels", {
+export const drops = pgTable("drops", {
+  id: text("id").primaryKey(),
+  code: text("code").notNull().unique(),
+  title: text("title").notNull(),
+  subtitle: text("subtitle").notNull(),
+  status: text("status").notNull().default("live"), // 'live' | 'upcoming' | 'archived'
+  startsAt: timestamp("starts_at").notNull(),
+  endsAt: timestamp("ends_at"),
+  heroImage: text("hero_image").notNull(),
+});
+
+export const products = pgTable("products", {
   id: text("id").primaryKey(),
   slug: text("slug").notNull().unique(),
+  sku: text("sku").notNull().unique(),
   name: text("name").notNull(),
+  tagline: text("tagline").notNull(),
   description: text("description").notNull(),
-  type: text("type").notNull().default("public"), // 'public' | 'dm' | 'ai'
-  dmKey: text("dm_key").unique(),
-  createdBy: text("created_by").references(() => users.id),
+  category: text("category").notNull(), // 'FOOTWEAR' | 'OUTERWEAR' | 'APPAREL' | 'ACCESSORIES'
+  dropId: text("drop_id").references(() => drops.id),
+  priceCents: integer("price_cents").notNull(),
+  compareAtCents: integer("compare_at_cents"),
+  colorway: text("colorway").notNull(),
+  material: text("material").notNull(),
+  badge: text("badge"),
+  images: text("images").notNull(), // JSON string[]
+  specs: text("specs").notNull(), // JSON Record<string, string>
+  featured: boolean("featured").notNull().default(false),
+  active: boolean("active").notNull().default(true),
   createdAt: timestamp("created_at").notNull().defaultNow(),
 });
 
-export const messages = pgTable("messages", {
-  id: text("id").primaryKey(),
-  channelId: text("channel_id")
-    .notNull()
-    .references(() => channels.id, { onDelete: "cascade" }),
-  userId: text("user_id")
-    .notNull()
-    .references(() => users.id, { onDelete: "cascade" }),
-  parentId: text("parent_id"), // null = top-level channel message; string = thread reply
-  content: text("content").notNull(),
-  isAi: boolean("is_ai").notNull().default(false),
-  aiModel: text("ai_model"),
-  pinned: boolean("pinned").notNull().default(false),
-  editedAt: timestamp("edited_at"),
-  createdAt: timestamp("created_at").notNull().defaultNow(),
-});
-
-export const messageReactions = pgTable(
-  "message_reactions",
+export const productVariants = pgTable(
+  "product_variants",
   {
     id: text("id").primaryKey(),
-    messageId: text("message_id")
+    productId: text("product_id")
       .notNull()
-      .references(() => messages.id, { onDelete: "cascade" }),
-    userId: text("user_id")
-      .notNull()
-      .references(() => users.id, { onDelete: "cascade" }),
-    emoji: text("emoji").notNull(),
-    createdAt: timestamp("created_at").notNull().defaultNow(),
+      .references(() => products.id, { onDelete: "cascade" }),
+    size: text("size").notNull(),
+    stock: integer("stock").notNull().default(0),
+    reserved: integer("reserved").notNull().default(0),
   },
   (table) => [
-    uniqueIndex("message_reactions_unique_idx").on(
-      table.messageId,
-      table.userId,
-      table.emoji
+    uniqueIndex("product_variants_product_size_idx").on(
+      table.productId,
+      table.size
     ),
   ]
 );
 
-export const channelTasks = pgTable("channel_tasks", {
+export const stockReservations = pgTable("stock_reservations", {
   id: text("id").primaryKey(),
-  channelId: text("channel_id")
+  sessionToken: text("session_token").notNull(),
+  userId: text("user_id"),
+  variantId: text("variant_id")
     .notNull()
-    .references(() => channels.id, { onDelete: "cascade" }),
-  title: text("title").notNull(),
-  assigneeName: text("assignee_name").notNull().default("Unassigned"),
-  priority: text("priority").notNull().default("medium"), // 'high' | 'medium' | 'low'
-  status: text("status").notNull().default("todo"), // 'todo' | 'done'
-  sourceMessageId: text("source_message_id"),
+    .references(() => productVariants.id, { onDelete: "cascade" }),
+  quantity: integer("quantity").notNull(),
+  status: text("status").notNull().default("active"), // 'active' | 'consumed' | 'released'
+  expiresAt: timestamp("expires_at").notNull(),
   createdAt: timestamp("created_at").notNull().defaultNow(),
 });
 
-export const typingEvents = pgTable(
-  "typing_events",
+export const promoCodes = pgTable("promo_codes", {
+  id: text("id").primaryKey(),
+  code: text("code").notNull().unique(),
+  discountType: text("discount_type").notNull(), // 'percent' | 'fixed'
+  discountValue: integer("discount_value").notNull(),
+  minOrderCents: integer("min_order_cents").notNull().default(0),
+  active: boolean("active").notNull().default(true),
+});
+
+export const orders = pgTable("orders", {
+  id: text("id").primaryKey(),
+  orderNumber: text("order_number").notNull().unique(),
+  userId: text("user_id").references(() => users.id),
+  email: text("email").notNull(),
+  customerName: text("customer_name").notNull(),
+  shippingAddress: text("shipping_address").notNull(), // JSON string
+  subtotalCents: integer("subtotal_cents").notNull(),
+  discountCents: integer("discount_cents").notNull().default(0),
+  shippingCents: integer("shipping_cents").notNull().default(0),
+  taxCents: integer("tax_cents").notNull().default(0),
+  totalCents: integer("total_cents").notNull(),
+  promoCode: text("promo_code"),
+  status: text("status").notNull().default("pending"), // 'pending' | 'paid' | 'packed' | 'shipped' | 'delivered' | 'cancelled'
+  paymentProvider: text("payment_provider").notNull().default("sandbox"), // 'stripe' | 'razorpay' | 'gpay' | 'sandbox'
+  stripeSessionId: text("stripe_session_id").unique(),
+  stripePaymentIntentId: text("stripe_payment_intent_id"),
+  razorpayOrderId: text("razorpay_order_id").unique(),
+  trackingNumber: text("tracking_number"),
+  createdAt: timestamp("created_at").notNull().defaultNow(),
+  updatedAt: timestamp("updated_at").notNull().defaultNow(),
+});
+
+export const orderItems = pgTable("order_items", {
+  id: text("id").primaryKey(),
+  orderId: text("order_id")
+    .notNull()
+    .references(() => orders.id, { onDelete: "cascade" }),
+  productId: text("product_id").notNull(),
+  variantId: text("variant_id").notNull(),
+  productName: text("product_name").notNull(),
+  productImage: text("product_image").notNull(),
+  size: text("size").notNull(),
+  quantity: integer("quantity").notNull(),
+  unitPriceCents: integer("unit_price_cents").notNull(),
+});
+
+export const wishlistItems = pgTable(
+  "wishlist_items",
   {
-    channelId: text("channel_id")
-      .notNull()
-      .references(() => channels.id, { onDelete: "cascade" }),
+    id: text("id").primaryKey(),
     userId: text("user_id")
       .notNull()
       .references(() => users.id, { onDelete: "cascade" }),
-    userName: text("user_name").notNull(),
-    expiresAt: timestamp("expires_at").notNull(),
+    productId: text("product_id")
+      .notNull()
+      .references(() => products.id, { onDelete: "cascade" }),
+    createdAt: timestamp("created_at").notNull().defaultNow(),
   },
-  (table) => [primaryKey({ columns: [table.channelId, table.userId] })]
+  (table) => [
+    uniqueIndex("wishlist_user_product_idx").on(table.userId, table.productId),
+  ]
 );
+
+export const reviews = pgTable("reviews", {
+  id: text("id").primaryKey(),
+  productId: text("product_id")
+    .notNull()
+    .references(() => products.id, { onDelete: "cascade" }),
+  userId: text("user_id"),
+  authorName: text("author_name").notNull(),
+  rating: integer("rating").notNull(),
+  fitFeedback: text("fit_feedback").notNull(),
+  comment: text("comment").notNull(),
+  verified: boolean("verified").notNull().default(true),
+  createdAt: timestamp("created_at").notNull().defaultNow(),
+});
+
+export const restockAlerts = pgTable("restock_alerts", {
+  id: text("id").primaryKey(),
+  email: text("email").notNull(),
+  productId: text("product_id")
+    .notNull()
+    .references(() => products.id, { onDelete: "cascade" }),
+  size: text("size").notNull(),
+  createdAt: timestamp("created_at").notNull().defaultNow(),
+});
+
+export const webhookEvents = pgTable("webhook_events", {
+  id: text("id").primaryKey(),
+  type: text("type").notNull(),
+  processedAt: timestamp("processed_at").notNull().defaultNow(),
+});

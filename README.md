@@ -1,20 +1,18 @@
-# KINETIC // 09 — Limited-Edition Streetwear & Sneaker Drop Platform
+# Relay AI — Real-Time Team Chat & Built-in Engineering Copilot
 
-A modern full-stack e-commerce platform engineered for high-concurrency sneaker & technical streetwear drops. Built with **Next.js 15 (App Router)**, **React 19**, **TypeScript**, **Tailwind CSS v4**, **Framer Motion**, **PostgreSQL + Drizzle ORM**, **SSE real-time inventory**, and **Stripe Checkout + Idempotent Webhooks**.
+An AI-native, full-stack real-time team workspace built with **Next.js 15 (App Router)**, **React 19**, **TypeScript**, **Tailwind CSS v4**, **PostgreSQL + Drizzle ORM**, **Server-Sent Events (SSE)**, and **streaming AI Copilot** (Gemini / OpenAI + built-in zero-config fallback).
 
 ---
 
-## Key Engineering Features
+## Key Features
 
-- **10-Minute Atomic Checkout Stock Reservations:** Prevents overselling during limited drops using transactional PostgreSQL reservations (`stock_reservations`) with automatic expiry cleanup.
-- **Real-Time Inventory Telemetry (SSE):** `/api/drops/stream` pushes live variant availability across open browser sessions without polling reloads.
-- **Multi-Gateway Payments (Google Pay / UPI, Razorpay, & Stripe):**
-  - **Razorpay + Google Pay (UPI):** Creates Razorpay Orders via REST API, opens `checkout.js` with UPI/GPay pre-selected, verifies HMAC-SHA256 signatures (`/api/checkout/razorpay-verify`), and processes idempotent webhooks (`/api/webhooks/razorpay`).
-  - **Stripe Checkout + Webhooks:** Creates Stripe Checkout sessions with dynamic promo coupons and verifies `/api/webhooks/stripe` using `webhook_events` deduplication.
-  - **Built-In Sandbox Terminals:** When API keys are omitted, Google Pay (UPI/QR), Razorpay, and Stripe run through interactive Sandbox Terminals so every flow works end-to-end immediately.
-- **Order State Machine & Printable Invoices:** Enforces valid transitions (`pending -> paid -> packed -> shipped -> delivered`) with visual tracking timelines and print-optimized tax invoices.
-- **Role-Based Admin Console:** KPI metrics, live per-size inventory adjustments, order fulfillment management, and new drop SKU publishing—plus **1-Click Demo Buyer & Demo Admin** sign-in for recruiters.
-- **Zero-Config Local PostgreSQL + Cloud Ready:** Uses real PostgreSQL (`drizzle-orm/pg-core`) via embedded PGlite locally when `DATABASE_URL` is unset, and switches seamlessly to Neon / Supabase PostgreSQL in production.
+- **Real-Time Multi-User Sync (SSE):** Live channel messages, nested thread replies, emoji reactions, active typing indicators (`typing_events` with 4.5s TTL), and online presence synced across tabs in real time.
+- **Built-in `@RelayAI` Streaming Copilot:**
+  - Tag `@RelayAI` in any channel or thread (or chat 1-on-1 in **Relay AI Copilot**) for token-by-token streaming replies grounded in recent channel context.
+  - Supports **Google Gemini** (`GEMINI_API_KEY`) or **OpenAI** (`OPENAI_API_KEY`), with an automatic context-aware built-in streaming fallback so the live demo works without any API keys.
+- **1-Click Channel Summarizer & Action-Item Extraction:** Summarizes key decisions & blockers and extracts structured tasks into a persistent PostgreSQL task checklist (`channel_tasks`).
+- **Smart Reply Chips & Code Formatting:** Contextual quick-reply suggestions, fenced code blocks with language badges & 1-click Copy, pinned messages, and `Cmd+K` / `Ctrl+K` command palette search.
+- **1-Click Demo Teammates:** Switch instantly between **Alex Chen**, **Maya Patel**, and **Jordan Kim** (or create a custom account) to test multi-user real-time chat across two browser windows.
 
 ---
 
@@ -22,11 +20,11 @@ A modern full-stack e-commerce platform engineered for high-concurrency sneaker 
 
 | Layer | Technology |
 | :--- | :--- |
-| Framework | Next.js 15 (App Router), React 19, TypeScript |
-| Styling & Motion | Tailwind CSS v4, Framer Motion, Lucide Icons |
-| Database & ORM | PostgreSQL (Neon / PGlite) + Drizzle ORM |
-| Auth & Security | JWT HTTP-only cookies (`jose`), `bcryptjs`, Zod validation |
-| Payments | Razorpay + Google Pay (UPI), Stripe Checkout + Webhooks |
+| Frontend | Next.js 15 (App Router), React 19, TypeScript, Tailwind CSS v4 |
+| Real-Time | Server-Sent Events (`EventSource`), PostgreSQL presence & typing TTLs |
+| Database & ORM | PostgreSQL (Neon / embedded PGlite) + Drizzle ORM |
+| Built-in AI | Gemini / OpenAI SSE token streaming + built-in fallback copilot |
+| Auth & Validation | JWT HTTP-only cookies (`jose`), `bcryptjs`, Zod |
 | Testing & CI | Vitest, GitHub Actions |
 
 ---
@@ -38,28 +36,9 @@ npm install
 npm run dev
 ```
 
-Open `http://localhost:3000`. The database auto-initializes and seeds sample drops, promo codes (`KINETIC15`, `DROP09`), reviews, and demo accounts on first request.
+Open `http://localhost:3000`. On first request, PostgreSQL tables and sample channels, messages, threads, reactions, and tasks auto-seed cleanly.
 
-### Demo Accounts
-- **Buyer:** `buyer@kinetic09.studio` / `KineticBuyer09!` (or click **Demo Buyer** on `/login`)
-- **Admin:** `admin@kinetic09.studio` / `KineticAdmin09!` (or click **Demo Admin** on `/login`)
-
----
-
-## Production Deployment (Vercel + Neon + Stripe)
-
-1. Push this repository to **GitHub**.
-2. Create a free PostgreSQL database on **Neon** (`https://neon.tech`) or **Supabase** and copy the `DATABASE_URL`.
-3. Import the repo in **Vercel** (`https://vercel.com`) and set environment variables:
-   - `DATABASE_URL` — your Neon/Supabase Postgres connection string
-   - `AUTH_SECRET` — random 32+ char secret
-   - `RAZORPAY_KEY_ID` & `RAZORPAY_KEY_SECRET` — Razorpay Test/Live keys (enables live Google Pay UPI, Cards, & NetBanking)
-   - `RAZORPAY_WEBHOOK_SECRET` — Razorpay webhook secret for `/api/webhooks/razorpay`
-   - `STRIPE_SECRET_KEY` — Stripe test/live secret key (`sk_test_...`)
-   - `NEXT_PUBLIC_STRIPE_PUBLISHABLE_KEY` — Stripe publishable key (`pk_test_...`)
-   - `STRIPE_WEBHOOK_SECRET` — Stripe webhook signing secret (`whsec_...`)
-   - `NEXT_PUBLIC_APP_URL` — your `https://your-app.vercel.app` URL
-4. Point webhooks:
-   - Razorpay → `https://your-app.vercel.app/api/webhooks/razorpay` (`payment.captured`, `order.paid`)
-   - Stripe → `https://your-app.vercel.app/api/webhooks/stripe` (`checkout.session.completed`, `checkout.session.expired`)
-5. Deploy! Tables and seed data auto-bootstrap on the first request.
+### Optional AI & Database Environment Variables (`.env.local`)
+- `DATABASE_URL` — Neon / Supabase PostgreSQL URL (if omitted locally, uses persistent embedded PostgreSQL in `./.pglite`)
+- `GEMINI_API_KEY` or `OPENAI_API_KEY` — enables live LLM token streaming (optional; built-in copilot runs automatically without keys)
+- `AUTH_SECRET` — random 32+ character JWT secret

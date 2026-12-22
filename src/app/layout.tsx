@@ -1,14 +1,10 @@
 import type { Metadata } from "next";
 import "./globals.css";
-import { StoreProvider } from "@/components/providers/StoreProvider";
-import { Navbar } from "@/components/Navbar";
-import { CartDrawer } from "@/components/CartDrawer";
-import { Footer } from "@/components/Footer";
 
 export const metadata: Metadata = {
-  title: "KINETIC // 09 — Limited-Edition Technical Streetwear & Footwear",
+  title: "Relay AI — Real-Time Team Chat & Built-in Engineering Copilot",
   description:
-    "Full-stack limited-edition drop commerce platform featuring real-time inventory reservations, Stripe payments, and industrial luxury engineering.",
+    "Full-stack real-time workspace chat with SSE live sync, nested threads, @RelayAI streaming copilot, and PostgreSQL action-item extraction.",
 };
 
 export default function RootLayout({
@@ -26,19 +22,12 @@ export default function RootLayout({
           crossOrigin="anonymous"
         />
         <link
-          href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=JetBrains+Mono:wght@400;500;700&family=Syne:wght@600;700;800&display=swap"
+          href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=JetBrains+Mono:wght@400;500;600&display=swap"
           rel="stylesheet"
         />
       </head>
-      <body className="min-h-screen bg-[#08080a] text-[#f5f5f7] antialiased selection:bg-[#c8ff00] selection:text-[#08080a]">
-        <StoreProvider>
-          <div className="flex min-h-screen flex-col bg-kinetic-grid">
-            <Navbar />
-            <main className="flex-1">{children}</main>
-            <Footer />
-            <CartDrawer />
-          </div>
-        </StoreProvider>
+      <body className="min-h-screen bg-[#090a0f] text-zinc-100 antialiased selection:bg-indigo-500 selection:text-white">
+        {children}
       </body>
     </html>
   );

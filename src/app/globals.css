@@ -1,79 +1,32 @@
 @import "tailwindcss";
 
 @theme {
-  --font-display: "Syne", system-ui, sans-serif;
   --font-sans: "Inter", system-ui, -apple-system, sans-serif;
   --font-mono: "JetBrains Mono", ui-monospace, SFMono-Regular, monospace;
-  --color-obsidian: #08080a;
-  --color-carbon: #101014;
-  --color-gunmetal: #18181f;
-  --color-volt: #c8ff00;
-  --color-crimson: #ff2e4c;
 }
 
 :root {
   color-scheme: dark;
-  --font-syne: "Syne", system-ui, sans-serif;
-  --font-inter: "Inter", system-ui, -apple-system, sans-serif;
-  --font-jetbrains: "JetBrains Mono", ui-monospace, SFMono-Regular, monospace;
 }
 
 body {
-  background-color: #08080a;
-  color: #f5f5f7;
-  font-family: var(--font-inter), system-ui, sans-serif;
-  overflow-x: hidden;
+  background-color: #090a0f;
+  color: #f3f4f6;
+  font-family: "Inter", system-ui, -apple-system, sans-serif;
 }
 
-/* Industrial subtle grid background */
-.bg-kinetic-grid {
-  background-image:
-    linear-gradient(to right, rgba(255, 255, 255, 0.03) 1px, transparent 1px),
-    linear-gradient(to bottom, rgba(255, 255, 255, 0.03) 1px, transparent 1px);
-  background-size: 48px 48px;
-}
-
-@keyframes kinetic-marquee {
-  0% {
-    transform: translateX(0%);
-  }
-  100% {
-    transform: translateX(-50%);
-  }
-}
-
-.animate-marquee {
-  display: flex;
-  width: max-content;
-  animation: kinetic-marquee 28s linear infinite;
-}
-
-.animate-marquee:hover {
-  animation-play-state: paused;
-}
-
-/* Custom sleek scrollbar */
+/* Custom thin dark scrollbars */
 ::-webkit-scrollbar {
   width: 6px;
   height: 6px;
 }
 ::-webkit-scrollbar-track {
-  background: #08080a;
+  background: transparent;
 }
 ::-webkit-scrollbar-thumb {
-  background: #272730;
-  border-radius: 3px;
+  background: #232636;
+  border-radius: 9999px;
 }
 ::-webkit-scrollbar-thumb:hover {
-  background: #c8ff00;
-}
-
-@media print {
-  body {
-    background: #ffffff !important;
-    color: #000000 !important;
-  }
-  .no-print {
-    display: none !important;
-  }
+  background: #6366f1;
 }

@@ -2,11 +2,11 @@ import { getDb } from "./index";
 
 async function main() {
   await getDb();
-  console.log("KINETIC // 09 database initialized and seeded successfully.");
+  console.log("Relay AI PostgreSQL schema and seed data initialized.");
   process.exit(0);
 }
 
 main().catch((err) => {
-  console.error("Seed failed:", err);
+  console.error("Relay AI seed failed:", err);
   process.exit(1);
 });

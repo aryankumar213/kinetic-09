@@ -1,21 +1,16 @@
 import { NextResponse } from "next/server";
 import { getDb, isPostgresUrlConfigured } from "@/db";
-import { getRazorpayKeyMode, isRazorpayConfigured } from "@/lib/razorpay";
-import { isStripeConfigured } from "@/lib/stripe";
+import { getActiveAiProvider } from "@/lib/ai";
 
 export async function GET() {
   try {
     await getDb();
     return NextResponse.json({
       ok: true,
-      brand: "KINETIC // 09",
+      app: "Relay AI",
       database: isPostgresUrlConfigured() ? "postgresql" : "pglite-embedded",
-      gateways: {
-        razorpay: isRazorpayConfigured() ? "live" : "sandbox",
-        razorpayKeyMode: getRazorpayKeyMode(),
-        gpay: isRazorpayConfigured() ? "razorpay-upi" : "sandbox-upi",
-        stripe: isStripeConfigured() ? "live" : "sandbox",
-      },
+      aiProvider: getActiveAiProvider(),
+      realtime: "sse",
       timestamp: new Date().toISOString(),
     });
   } catch (error) {

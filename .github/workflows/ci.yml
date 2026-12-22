@@ -1,4 +1,4 @@
-name: KINETIC // 09 CI
+name: Relay AI CI
 
 on:
   push:
